@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>API Testing Agent — test any REST API, free</title>
+<style>
+  * { box-sizing: border-box; }
+  body { font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+         margin: 0; background: #0d1b3e; color: #eaf0ff; }
+  .wrap { max-width: 960px; margin: 0 auto; padding: 24px 16px 64px; }
+  h1 { font-size: 26px; margin: 4px 0 2px; }
+  .sub { color: #9fb4e8; margin: 0 0 20px; }
+  .card { background: #16294f; border: 1px solid #2b4a86; border-radius: 12px;
+          padding: 18px; margin-bottom: 16px; }
+  label { display: block; font-weight: 600; margin: 12px 0 4px; }
+  .hint { font-weight: 400; color: #9fb4e8; font-size: 13px; }
+  input[type=text], input[type=password], input[type=number], select, textarea {
+    width: 100%; padding: 10px; border-radius: 8px; border: 1px solid #2b4a86;
+    background: #0d1b3e; color: #eaf0ff; font-size: 15px; }
+  textarea { min-height: 130px; font-family: ui-monospace, Menlo, monospace;
+             font-size: 14px; }
+  .row { display: flex; gap: 12px; flex-wrap: wrap; }
+  .row > div { flex: 1; min-width: 180px; }
+  button { background: #2b5ce6; color: #fff; border: 0; border-radius: 8px;
+           padding: 11px 18px; font-size: 15px; cursor: pointer; margin-top: 14px; }
+  button.ghost { background: transparent; border: 1px solid #2b4a86; }
+  button:hover { filter: brightness(1.15); }
+  .check { margin-top: 12px; color: #cdd9f5; }
+  .check input { margin-right: 6px; }
+  #status { font-size: 13px; color: #9fb4e8; margin-top: 8px; }
+  .err { color: #ff9a9a; font-weight: 600; }
+  .score { font-size: 44px; font-weight: 800; }
+  .grade { font-size: 22px; font-weight: 700; color: #ffd166; }
+  table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 14px; }
+  th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid #2b4a86;
+           vertical-align: top; }
+  .pass { color: #7ee2a8; font-weight: 700; }
+  .fail { color: #ff9a9a; font-weight: 700; }
+  pre { background: #0d1b3e; border: 1px solid #2b4a86; border-radius: 8px;
+        padding: 12px; overflow: auto; font-size: 13px; white-space: pre-wrap;
+        word-break: break-word; }
+  .flag { border-left: 3px solid #ffd166; padding: 6px 10px; margin: 8px 0;
+          background: #0d1b3e; border-radius: 0 8px 8px 0; }
+  .flag b { color: #ffd166; }
+  .muted { color: #9fb4e8; font-size: 13px; }
+  .saved-item { display: flex; justify-content: space-between; gap: 8px;
+                padding: 8px 0; border-bottom: 1px solid #2b4a86; }
+  .saved-item a { color: #7db3ff; cursor: pointer; }
+  .hidden { display: none; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>API Testing Agent</h1>
+  <p class="sub">Paste a base URL + endpoint list → get a runnable test suite,
+  a live pass/fail run report, and a 0–100 API health score. Free, no signup,
+  no credit card. Your credentials are used only for this run — never stored.</p>
+
+  <div class="card">
+    <label>API base URL
+      <input type="text" id="base_url" placeholder="https://jsonplaceholder.typicode.com">
+    </label>
+    <label>Endpoints — one per line
+      <span class="hint">METHOD /path [expected status] [expected JSON keys, comma-separated] — POST body after | as JSON</span>
+      <textarea id="endpoints">GET /users 200 id,name,email
+GET /users/1 200 id,name
+GET /posts/1 200 userId,id,title,body
+POST /posts 201 title,body,userId | {"title":"foo","body":"bar","userId":1}</textarea>
+    </label>
+    <div class="row">
+      <div>
+        <label>Auth
+          <select id="auth_type">
+            <option value="none">None</option>
+            <option value="bearer">Bearer token</option>
+            <option value="basic">Basic (user + pass)</option>
+            <option value="apikey">API key header</option>
+          </select>
+        </label>
+      </div>
+      <div>
+        <label>Latency budget (ms)
+          <input type="number" id="latency_ms" value="2000" min="100" max="60000">
+        </label>
+      </div>
+    </div>
+    <div id="auth_bearer" class="hidden">
+      <label>Bearer token <input type="password" id="auth_token" placeholder="token (used for this run only)"></label>
+    </div>
+    <div id="auth_basic" class="hidden">
+      <div class="row">
+        <div><label>Username <input type="text" id="auth_user"></label></div>
+        <div><label>Password <input type="password" id="auth_pass"></label></div>
+      </div>
+    </div>
+    <div id="auth_apikey" class="hidden">
+      <div class="row">
+        <div><label>Header name <input type="text" id="auth_header" value="X-API-Key"></label></div>
+        <div><label>Header value <input type="password" id="auth_value"></label></div>
+      </div>
+    </div>
+    <div class="check"><label><input type="checkbox" id="run_live" checked> Run live now (actually hit the API)</label></div>
+    <div class="check"><label><input type="checkbox" id="error_probe" checked> Error probe — request a bogus path, expect a clean 404</label></div>
+    <div class="check"><label><input type="checkbox" id="polish"> Polish wording with a free LLM (optional — needs LLM_PROVIDER + LLM_API_KEY env)</label></div>
+    <button id="go">Generate &amp; run tests</button>
+    <button class="ghost" id="fillDemo">Try the demo API</button>
+    <div id="status"></div>
+  </div>
+
+  <div id="result" class="hidden">
+    <div class="card">
+      <div><span class="score" id="score"></span> <span class="grade" id="grade"></span>
+        <span class="muted" id="llmTag"></span></div>
+      <p id="summary"></p>
+      <h3>Score factors</h3>
+      <table id="factors"></table>
+      <h3>Endpoints</h3>
+      <div id="endpointsOut"></div>
+      <h3>Flags &amp; fixes</h3>
+      <div id="flagsOut"></div>
+      <h3>Generated test suite — test_api.py</h3>
+      <p class="muted">Stdlib only, no pip installs. Save it next to your API and run
+      <code>python3 test_api.py</code>. Auth comes from env vars, never baked in.</p>
+      <pre id="codeOut"></pre>
+      <button id="copyCode">Copy test script</button>
+      <button class="ghost" id="dlCode">Download test_api.py</button>
+      <button class="ghost" id="saveBtn">Save this run</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3 style="margin-top:0">Saved runs</h3>
+    <div id="savedList"><span class="muted">Loading…</span></div>
+  </div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+let lastResult = null;
+
+function authFields() {
+  const t = $('auth_type').value;
+  $('auth_bearer').classList.toggle('hidden', t !== 'bearer');
+  $('auth_basic').classList.toggle('hidden', t !== 'basic');
+  $('auth_apikey').classList.toggle('hidden', t !== 'apikey');
+}
+$('auth_type').addEventListener('change', authFields);
+authFields();
+
+$('fillDemo').addEventListener('click', () => {
+  $('base_url').value = 'https://jsonplaceholder.typicode.com';
+  $('endpoints').value = 'GET /users 200 id,name,email\nGET /users/1 200 id,name\nGET /posts/1 200 userId,id,title,body\nPOST /posts 201 title,body,userId | {"title":"foo","body":"bar","userId":1}';
+});
+
+async function api(path, body) {
+  const r = await fetch(path, { method: body ? 'POST' : 'GET',
+    headers: { 'Content-Type': 'application/json' },
+    body: body ? JSON.stringify(body) : undefined });
+  return r.json();
+}
+
+function gradeOf(s) { return s >= 90 ? 'A' : s >= 75 ? 'B' : s >= 60 ? 'C' : s >= 40 ? 'D' : 'F'; }
+
+function render(r) {
+  lastResult = r;
+  $('result').classList.remove('hidden');
+  $('score').textContent = r.ran_live ? (r.score + '/100') : 'Suite ready';
+  $('grade').textContent = r.ran_live ? ('grade ' + gradeOf(r.score)) : '';
+  $('llmTag').textContent = r.llm_used ? ' · LLM-polished' : ' · rule-based';
+  $('summary').textContent = r.summary;
+  $('factors').innerHTML = '<tr><th>Factor</th><th>Score</th><th>Detail</th></tr>' +
+    r.factors.map(f => `<tr><td>${esc(f.name)}</td><td>${f.got}/${f.weight}</td><td>${esc(f.detail)}</td></tr>`).join('');
+  let html = '';
+  if (r.run) {
+    html = '<table><tr><th></th><th>Endpoint</th><th>Expected</th><th>Got</th><th>Time</th><th>Diagnosis</th></tr>' +
+      r.run.results.map(x => `<tr><td class="${x.passed ? 'pass' : 'fail'}">${x.passed ? 'PASS' : 'FAIL'}</td><td>${esc(x.method)} ${esc(x.path)}</td><td>${x.expected_status}</td><td>${x.status ?? '—'}</td><td>${x.elapsed_ms} ms</td><td>${esc(x.diagnosis)}</td></tr>`).join('') + '</table>';
+    if (r.run.probe) html += `<p class="muted">Error probe (unknown path): ${esc(r.run.probe.detail)} — ${r.run.probe.proper_404 ? 'clean 404 ✓' : 'not a clean 404 ✗'}</p>`;
+  } else {
+    html = '<table><tr><th>Endpoint</th><th>Expected</th><th>Checks</th></tr>' +
+      r.suite.map(s => `<tr><td>${esc(s.method)} ${esc(s.path)}</td><td>${s.expected_status}</td><td>${esc(s.checks.join(', '))}</td></tr>`).join('') + '</table>';
+  }
+  $('endpointsOut').innerHTML = html;
+  $('flagsOut').innerHTML = r.flags.length
+    ? r.flags.map(f => `<div class="flag"><b>⚠</b> ${esc(f.message)}<br><span class="muted">Fix: ${esc(f.fix)}</span></div>`).join('')
+    : '<p class="muted">No flags — clean run.</p>';
+  $('codeOut').textContent = r.generated_code || '';
+  $('result').scrollIntoView({ behavior: 'smooth' });
+}
+
+function esc(s) { return String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+
+$('go').addEventListener('click', async () => {
+  $('status').textContent = 'Running…';
+  $('status').className = '';
+  const payload = {
+    base_url: $('base_url').value.trim(),
+    endpoints: $('endpoints').value,
+    auth_type: $('auth_type').value,
+    auth_token: $('auth_token').value,
+    auth_user: $('auth_user').value,
+    auth_pass: $('auth_pass').value,
+    auth_header: $('auth_header').value,
+    auth_value: $('auth_value').value,
+    latency_ms: parseInt($('latency_ms').value || '2000', 10),
+    run_live: $('run_live').checked,
+    error_probe: $('error_probe').checked,
+    polish: $('polish').checked,
+  };
+  try {
+    const data = await api('/api/tests', payload);
+    if (data.error) { $('status').textContent = data.error; $('status').className = 'err'; return; }
+    $('status').textContent = '';
+    render(data.result);
+  } catch (e) { $('status').textContent = 'Request failed: ' + e; $('status').className = 'err'; }
+});
+
+$('copyCode').addEventListener('click', async () => {
+  await navigator.clipboard.writeText($('codeOut').textContent);
+  $('copyCode').textContent = 'Copied ✓';
+  setTimeout(() => $('copyCode').textContent = 'Copy test script', 1500);
+});
+$('dlCode').addEventListener('click', () => {
+  const blob = new Blob([$('codeOut').textContent], { type: 'text/x-python' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = 'test_api.py'; a.click();
+});
+$('saveBtn').addEventListener('click', async () => {
+  if (!lastResult) return;
+  const data = await api('/api/tests/save', { result: lastResult });
+  if (data.ok) { $('saveBtn').textContent = 'Saved ✓ (' + data.id + ')'; loadSaved(); }
+});
+
+async function loadSaved() {
+  const data = await api('/api/tests');
+  const items = data.items || [];
+  $('savedList').innerHTML = items.length ? items.map(it =>
+    `<div class="saved-item"><span><a data-open="${it.id}">${esc(it.title)}</a></span><span><a data-exp="md" data-id="${it.id}">md</a> · <a data-exp="txt" data-id="${it.id}">txt</a> · <a data-exp="json" data-id="${it.id}">json</a> · <a data-exp="py" data-id="${it.id}">test_api.py</a> · <a data-del="${it.id}">delete</a></span></div>`).join('')
+    : '<span class="muted">No saved runs yet.</span>';
+  $('savedList').querySelectorAll('[data-open]').forEach(a => a.addEventListener('click', async () => {
+    const d = await api('/api/test/' + a.dataset.open);
+    if (d.entry) render(d.entry.result);
+  }));
+  $('savedList').querySelectorAll('[data-exp]').forEach(a => a.addEventListener('click', () => {
+    window.open('/api/export/' + a.dataset.id + '?fmt=' + a.dataset.exp, '_blank');
+  }));
+  $('savedList').querySelectorAll('[data-del]').forEach(a => a.addEventListener('click', async () => {
+    await api('/api/tests/delete', { id: a.dataset.del });
+    loadSaved();
+  }));
+}
+loadSaved();
+fetch('/api/status').then(r => r.json()).then(d => {
+  $('status').textContent = d.llm || '';
+});
+</script>
+</body>
+</html>
